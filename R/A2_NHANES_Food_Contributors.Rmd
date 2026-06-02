@@ -1,0 +1,75 @@
+---
+title: "Top_Food_Contributors"
+author: "Stephanie M.G. Wilson"
+date: "March 2026"
+output: html_document
+---
+
+## SUMMARY
+
+This script examines the top food contributors to total polyphenol intakes. Specifically, this looks at the average, min, and maximum polyphenol intake for each of the top 10 foods. Top 10 foods are defined as being in the top quartile for both intake and frequency (*i.e.* commonly consumed foods).
+
+**Input**
+
+-   **summary_total_polyphenol_food_contributors.csv**, output from Polyphenol Estimator script, contains polyphenol intake cohort summaries by food
+
+**Output**
+
+-   **NHANES_top10_food_contributors.csv**, Manuscript Table 1
+
+## SCRIPTS
+
+Load packages
+
+```{r message = FALSE, warning = FALSE}
+library(tidyr); library(dplyr); library(forcats); library(scales)
+```
+
+Load Data, food contributor output to total polyphenol
+
+```{r}
+food_contrib = read.csv('outputs/summary_total_polyphenol_food_contributors.csv')
+```
+
+### Top Food Contributors
+
+Identify foods in the top quartile for both intake amount and participant consumption frequency
+
+```{r}
+top_quartile_ingredients = food_contrib %>%
+  filter(
+    # Polyphenol Intake
+    food_pp_average_mg1000kcal >= quantile(food_pp_average_mg1000kcal, 0.75, na.rm = TRUE),
+    # Subject frequency
+    n_subjects >= quantile(n_subjects, 0.75, na.rm = TRUE)) %>%
+  # Keep relevant columns
+  select(fdd_ingredient, n_subjects, food_pp_average_mg1000kcal,
+         min_amount_consumed_g, max_amount_consumed_g)
+```
+
+### Create a table for the top 10 foods, and format for publication
+
+```{r}
+top_quartile_table = top_quartile_ingredients %>%
+  arrange(desc(food_pp_average_mg1000kcal)) %>%
+  slice(1:10) %>%
+  # Format for publication
+  mutate(
+    food_pp_average_mg1000kcal = round(food_pp_average_mg1000kcal, 1),
+    min_amount_consumed_g = round(min_amount_consumed_g, 1),
+    max_amount_consumed_g = round(max_amount_consumed_g, 1),
+    n_subjects = as.integer(n_subjects)) %>%
+  # Give Cleaner Variable Names
+  rename(
+    Ingredient = fdd_ingredient,
+    `Total polyphenols (mg/1000 kcal)` = food_pp_average_mg1000kcal,
+    `Number of participants` = n_subjects)
+
+top_quartile_table
+```
+
+### Export Top 10 Contributors For Table
+
+```{r}
+write.csv(top_quartile_table, 'images/NHANES_top10_food_contributors.csv', row.names = FALSE)
+```

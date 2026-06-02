@@ -1,0 +1,285 @@
+---
+title: "NHANES_Dietary_Visualizations"
+author: "Stephanie M.G. Wilson"
+date: "March 2026"
+output: html_document
+---
+
+## SUMMARY
+
+This script creates data visualizations for key outputs from Polyphenol Estimator.
+
+**Input**\
+The following are produced by Polyphenol Estimator:
+
+1.  Detailed (per participant recall) statistics on Unmapped Foods
+
+2.  Average Total Polyphenol Intake
+
+3.  Average Polyphenol Intake by Class
+
+4.  Average Polyphenol Intake by Compound
+
+**Output**
+
+-   **NHANES_output_overview.jpg**, Manuscript Figure 2, Multi-panel figure highlighting:
+
+    -   percent mappings
+
+    -   total polyphenol intake distributions
+
+    -   class intakes
+
+    -   compound intakes.
+
+## SCRIPTS
+
+Load packages
+
+```{r message = FALSE, warning = FALSE}
+library(tidyr); library(dplyr); library(ggplot2); library(forcats); library(scales)
+library(RColorBrewer); library(ggpubr)
+```
+
+Load Data
+
+```{r}
+# Detailed (per participant recall) statistics on Unmapped Foods 
+missing = read.csv('outputs/summary_missing_foods_detailed.csv')
+
+# Average Total Polyphenol Intake 
+total_intake = read.csv("outputs/summary_total_intake_by_subject.csv") %>%
+  rename(SEQN = subject)
+
+# Average Polyphenol Intake by Class
+class_intake = read.csv("outputs/summary_class_intake_by_subject.csv") %>%
+  rename(SEQN = subject)
+
+# Average Polyphenol Intake by Compound
+compound_intake = read.csv("outputs/summary_compound_intake_by_subject.csv") %>%
+  rename(SEQN = subject)
+```
+
+### Missing Food Summary
+
+```{r}
+missing_summary = missing %>%
+  mutate(
+    percent_missing = replace_na(percent_missing, 0),
+    missing_bin = case_when(
+      percent_missing == 0 ~ "0%",  # label zeros as this is most desirable!
+      percent_missing > 0 & percent_missing <= 2.5 ~ "0.1-2.5%",
+      percent_missing > 2.5 & percent_missing <= 5 ~ "2.5-5%",
+      percent_missing > 5 & percent_missing <= 7.5 ~ "5-7.5%",
+      percent_missing > 7.5 & percent_missing <= 10 ~ "7.5-10%",
+      TRUE ~ ">10%"),
+    # Establish an order to these bins for plotting
+    missing_bin = factor(missing_bin, 
+                         levels = c("0%", "0.1-2.5%", "2.5-5%", "5-7.5%", "7.5-10%", ">10%"))) %>%
+  group_by(RecallNo, missing_bin) %>%
+  summarise(n_subjects = n(), .groups = "drop")
+```
+
+Overview of missing foods.
+
+```{r evalulate = FALSE}
+total_n = length(unique(missing$subject))
+
+# Pull complete and low unmapped categories
+missing_overview = pct_low_unmapped = missing_summary %>%
+  filter(missing_bin %in% c("0%", "0.1-2.5%"))
+
+# Participants with <2.5% unmapped foods
+pct_low_unmapped =  (((missing_overview[[3]][1] + missing_summary[[3]][2]) / total_n) +
+  ((missing_summary[[3]][3] + missing_summary[[3]][4]) / total_n) / 2) * 100
+
+# Complete mappings
+pct_complete = (((missing_overview[[3]][[1]]/ total_n) + (missing_overview[[3]][[3]] / total_n)) / 2) *100
+
+# Print nicely
+cat("Participants with <2.5% unmapped foods:", round(pct_low_unmapped,1),
+    "\nComplete mappings:", round(pct_complete,1))
+```
+
+### Visuals
+
+#### Missing Foods Barplot
+
+```{r}
+missing_plot = ggplot(missing_summary, aes(x = missing_bin, y = n_subjects, fill = factor(RecallNo))) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(
+    values = c("1" = "#294C60",
+               "2" = "#ADB6C4")) +
+  labs(title = "A) Unmapped Foods",
+    x = "% unmapped foods",
+    y = "Number of subjects",
+    fill = "Recall") +
+   theme_bw(base_size = 12) +
+  theme(
+    legend.position = c(0.95, 0.95),
+    legend.justification = c("right", "top"), 
+    legend.direction = "horizontal",  
+    legend.background = element_rect(fill = alpha("white", 0.6), color = NA),
+    plot.title.position = "plot", 
+    plot.title = element_text(face = "bold", size = 12)) + 
+
+  # Remove bottom white space
+  scale_y_continuous(expand =expansion(mult = c(0, 0.1)))
+```
+
+### Total Intake Plot
+
+```{r}
+# Prepare summary of total intakes
+total_summary_stats = total_intake %>%
+  summarise(
+     n = sum(!is.na(pp_average_mg_1000kcal)),
+    median = median(pp_average_mg_1000kcal, na.rm = TRUE),
+    mean = mean(pp_average_mg_1000kcal, na.rm = TRUE),
+    min = min(pp_average_mg_1000kcal, na.rm = TRUE),
+    max = max(pp_average_mg_1000kcal, na.rm = TRUE),
+    sd_val = stats::sd(pp_average_mg_1000kcal, na.rm = TRUE),
+    se = sd_val / sqrt(n))
+```
+
+### Histogram
+
+```{r}
+# Specify placement for text annotation
+x_left = min(total_intake$pp_average_mg_1000kcal, na.rm = TRUE)
+
+total_plot = ggplot(total_intake, aes(x = pp_average_mg_1000kcal)) +
+  geom_histogram(bins = 40, fill = "#8D9EC6", color = "white") +
+  geom_vline(xintercept = total_summary_stats$median, linetype = "dashed", 
+             linewidth = 0.8, color = "black") +
+  # Add Median Info as text to top left
+  annotate("text", x = x_left, y = Inf,
+           hjust = 0, vjust = 1.2,
+           label = paste0("Median:\n", round(total_summary_stats$median, 0), 
+             " mg/1000 kcal")) +
+  scale_x_log10() +
+  labs(title = "B) Total Intake", 
+    x = "Intake, mg/1000 kcal (log10 scale)",
+    y = "Frequency") +
+   theme_bw(base_size = 11) +
+  theme(text = element_text(size = 11)) + 
+  theme(plot.title.position = "plot", 
+        plot.title = element_text(face = "bold", size = 12))+
+  # Remove bottom white space
+  scale_y_continuous(expand =expansion(mult = c(0, 0.1)))
+```
+
+#### Class Intake Plot
+
+Prepare summary of class intakes
+
+```{r}
+# Total number of participants
+total_n = nrow(total_intake)
+
+# Derive median intake for each class across subjects
+class_summary  = class_intake %>%
+  group_by(class) %>%
+  summarise(
+    median = median(class_intake_mg1000kcal, na.rm = TRUE),
+    .groups = "drop",
+    # Percentage of users who have this compound
+    count_n = n_distinct(SEQN),
+    percent_n = count_n/total_n) %>%
+  arrange(desc(median)) %>%
+  mutate(class = factor(class, levels = rev(class)))
+```
+
+Create plot
+
+```{r}
+class_plot = ggplot(class_summary %>% slice(1:10), 
+                    aes(y = class, x = median, fill = percent_n)) +
+  geom_point(size = 3, shape = 21, color = "black") +
+  # Create fill for higher = darker purple
+  # Highlight participant frequency
+  scale_fill_distiller(palette = "Purples",
+    limits = c(0, 1),name = "% subjects ",
+    direction = 1, 
+    labels = scales::label_percent(accuracy = 1)) +   
+  # Adjust scale for readability
+  scale_x_log10(
+    breaks = c(1, 10, 100, 300),
+    labels = label_number()) +
+  labs(title = "C) Class Intake",
+    x = "Intake, mg/1000 kcal (log10 scale)",
+    y = NULL) +
+  theme_bw(base_size = 11) +
+  theme(legend.position = "right", 
+        plot.title.position = "plot", 
+        plot.title = element_text(face = "bold", size = 12))
+```
+
+#### Compound Intake Plot
+
+Prepare summary of compound intakes
+
+```{r}
+compound_summary  = compound_intake %>%
+  group_by(compound_name) %>%
+  summarise(
+    median = median(compound_intake_mg1000kcal, na.rm = TRUE),
+    .groups = "drop",
+    # Percentage of users who have this compound
+    count_n = n_distinct(SEQN),
+    percent_n = count_n/total_n) %>%
+    arrange(desc(median)) %>%
+   mutate(compound_name = factor(compound_name, levels = rev(compound_name)))
+```
+
+Create plot showing medians of top compounds
+
+```{r}
+compound_plot =ggplot(compound_summary %>% slice(1:10), 
+                      aes(y = compound_name, x = median, fill = percent_n)) +
+  geom_point(size = 3, shape = 21, color = "black") + 
+  # Highlight participant frequency
+  scale_fill_distiller(palette = "Purples",
+    limits = c(0, 1),name = "% subjects ",
+    direction = 1) +   
+  # Adjust scale for readability
+  scale_x_log10(
+    breaks = c(1, 10, 100, 200), 
+    labels = label_number()) +
+  labs(title = "D) Compound Intake",
+    x = "Intake, mg/1000 kcal (log10 scale)",
+    y = NULL) +
+  theme_bw(base_size = 11) + 
+  theme(legend.position = "right", 
+        plot.title.position = "plot", 
+        plot.title = element_text(face = "bold", size = 12))
+```
+
+Understanding the top compound contributors by amount and user frequency
+
+```{r evaluate = FALSE}
+compound_summary %>%
+  filter(
+    median >= quantile(median, 0.75, na.rm = TRUE),
+    count_n >= quantile(count_n, 0.75, na.rm = TRUE)) %>%
+  select(compound_name, median, count_n)
+```
+
+## Combine plots
+
+```{r}
+# define order and formatting of first two plots
+top_row = ggarrange(missing_plot, total_plot, ncol = 2, widths = c(0.5, 0.5), common.legend = FALSE)
+
+# define order and formatting of plots 3-4, which require the full width
+bottom_row = ggarrange(class_plot, compound_plot, ncol = 1, nrow = 2, common.legend = TRUE, legend = "right",
+                        align = "hv")
+
+# combine the plots
+full_plot = ggarrange(top_row, bottom_row,
+  ncol = 1, nrow = 2, heights = c(0.3, 0.7))
+
+# Export
+ggsave(filename = 'images/NHANES_output_overview.jpg', height = 7.5, width = 6.5, dpi = 300)
+```

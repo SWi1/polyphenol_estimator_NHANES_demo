@@ -1,0 +1,237 @@
+---
+title: "DII_Visualizations"
+author: "Stephanie M.G. Wilson"
+date: "March 2026"
+output: html_document
+---
+
+## SUMMARY
+
+In this script, we calculate the 28-component DII and perform data visualizations and analyses to examine differences between DII calculations (28- vs 42-component DII).
+
+**Input**
+
+-   **summary_DII_final_scores_by_entry.csv** - total DII scores (42-component scores) for each NHANES recall, Polyphenol Estimator Output
+
+**Output**
+
+-   Kolmogorov–Smirnov test, Levene's test results shown in-line
+
+-   **NHANES_DII_Comparison.jpeg** - Manusript Figure 3, Multi-panel plot comparing total DII distributions.
+
+## SCRIPTS
+
+Load packages
+
+```{r}
+library(dplyr); library(ggplot2); library(ggpubr); library(car)
+```
+
+Load data, DII total scores by recall
+
+```{r}
+dii = read.csv('outputs/summary_DII_final_scores_by_entry.csv') 
+```
+
+### Calculate 28-component DII
+
+```{r}
+# Exclude the columns that were added in Polyphenol Estimator
+exclude_cols = c("EUGENOL", "ISOFLAVONES", "FLA3OL", "FLAVONES", "ANTHOC","FLAVONONES", "FLAVONOLS", "GARLIC", "GINGER", "ONION", "PEPPER","TEA", "TURMERIC", "THYME")
+
+# Add 28 components together
+dii_28comp = dii %>%
+  rowwise() %>%
+  # Calculation of 28-component DII (by removing our excluded columns)
+  mutate(DII_ALL = sum(c_across(-all_of(c("subject", "RecallNo", "DII_ALL", "DII_NOETOH",
+                                         exclude_cols))), na.rm = TRUE)) %>%
+  ungroup()
+```
+
+### Build DII Comparison Data File
+
+Let us simplify the datasets we have by including only the essential information:
+
+-   Subject, recall number, and total DII score.
+
+```{r message = FALSE}
+# Simplified 42-component Data
+dii_42_simple = dii %>% 
+  select(subject, RecallNo, DII_ALL) %>%
+  rename(DII_ALL_42 = DII_ALL)
+
+# Simplified 28-component Data
+dii_28_simple = dii_28comp %>% 
+  select(subject, RecallNo, DII_ALL) %>%
+  rename(DII_ALL_28 = DII_ALL)
+
+# Merge the Two data files together 
+dii_compare = left_join(dii_42_simple, dii_28_simple)
+```
+
+Pivot data longer for plotting purposes. This data will be provided by recall so we can easily create faceted visuals.
+
+```{r}
+dii_long =  dii_compare %>%
+  select(subject, RecallNo, DII_ALL_42, DII_ALL_28) %>%
+  pivot_longer(
+    cols = c(DII_ALL_42, DII_ALL_28),
+    names_to = "method",
+    values_to = "DII") %>%
+  # Clean up Variable level names
+  mutate(method = dplyr::recode(method,
+                    "DII_ALL_42" = "42 component",
+                    "DII_ALL_28" = "28 component"))
+```
+
+### Calculate DII Average across recalls for each participant.
+
+```{r}
+dii_avg = dii_long %>%
+  dplyr::group_by(subject, method) %>%
+  dplyr::summarise(
+    DII = mean(DII, na.rm = TRUE),
+    RecallNo = "Average",
+    .groups = "drop")
+
+# Optional Output
+# write.csv(dii_avg, 'outputs/DII_Scores_28_vs_42comp.csv', row.names = FALSE)
+```
+
+### Comparison of Average Total DII
+
+```{r}
+# Prep dataframe first
+dii_avg_wide = dii_avg %>%
+  pivot_wider(names_from = "method", values_from = "DII") %>%
+  rename(DII_ALL_42 = "42 component",
+         DII_ALL_28 = "28 component")
+
+set.seed(123)
+
+# Calculate the difference
+X = dii_avg_wide$DII_ALL_42
+Y = dii_avg_wide$DII_ALL_28
+D = X - Y  # paired differences
+
+# Observed KS statistic ignoring sign (full distribution)
+obs_stat = max(abs(ecdf(X)(sort(c(X,Y))) - ecdf(Y)(sort(c(X,Y)))))
+
+# Permutation test
+B = 10000 # number of permutations
+perm_stats = replicate(B, {
+  signs = sample(c(-1,1), length(D), replace = TRUE)
+  X_perm = Y + D * signs
+  max(abs(ecdf(X_perm)(sort(c(X_perm,Y))) - ecdf(Y)(sort(c(X_perm,Y)))))
+})
+
+# Calculate the p-value
+p_value = (sum(perm_stats >= obs_stat) + 1) / (length(perm_stats) + 1)
+p_value
+```
+
+Are the differences meaningful?
+
+```{r}
+leveneTest(DII ~ method, data = dii_avg)
+```
+
+### PLOTS
+
+First, calculate DII medians by method for visual annotation
+
+```{r}
+median_df = dii_long %>%
+  group_by(RecallNo, method) %>%
+  summarise(
+    median_DII = median(DII, na.rm = TRUE), .groups = "drop")
+
+median_df_avg = dii_avg %>%
+  group_by(RecallNo, method) %>%
+  summarise(median_DII = median(DII, na.rm = TRUE),
+            .groups = "drop")
+```
+
+Density plots By Recall
+
+```{r}
+# By Recall
+density_plot_recall = ggplot(dii_long, aes(x = DII, fill = method)) +
+  geom_density(alpha = 0.6) +
+  geom_vline(
+    data = median_df, aes(xintercept = median_DII, color = method),
+    linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  scale_fill_manual(values = c(
+      "42 component" = "#E2CFEA",
+      "28 component" = "#3f1d5a")) +
+  scale_color_manual(
+    values = c(
+      "42 component" = "#E2CFEA",
+      "28 component" = "#3f1d5a")) +
+  facet_wrap(~ RecallNo) +
+  labs(x = "Recall DII score",y = "Density", fill = "DII") +
+  theme_bw() +
+  theme(legend.position = "bottom")+
+  # Remove bottom white space
+  scale_y_continuous(expand =expansion(mult = c(0, 0.1)))
+```
+
+Plot overall DII average
+
+```{r}
+# Format KS statistic information
+ks_label = sprintf("KS D = %.3f\np = %.3g", obs_stat, p_value)
+
+# Create DII average plot
+density_plot_avg = ggplot(dii_avg, aes(x = DII, fill = method)) +
+  geom_density(alpha = 0.6) +
+    geom_vline(
+    data = median_df_avg, aes(xintercept = median_DII, color = method),
+    linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  scale_fill_manual(
+    values = c(
+      "42 component" = "#E2CFEA",
+      "28 component" = "#3f1d5a")) +
+  scale_color_manual(
+    values = c(
+      "42 component" = "#E2CFEA",
+      "28 component" = "#3f1d5a")) +
+  labs(x = "Average DII score", y = "\nDensity", fill = "DII") +
+  theme_bw() +
+  theme(legend.position = "bottom") + 
+  annotate( "text", x = -Inf, y = Inf,
+    label = ks_label, hjust = -0.1, vjust = 1.2, size = 3) +
+  # Remove bottom white space
+  scale_y_continuous(expand =expansion(mult = c(0, 0.1)))
+```
+
+Combine plots for publication-ready figure
+
+```{r}
+combined_density = ggarrange(density_plot_recall,density_plot_avg,
+                             ncol = 2, widths = c(1.75, 1),
+                             common.legend = TRUE, legend = "bottom",
+                             labels = c("A) ", "B) "))
+```
+
+### Export Multi-panel DII Figure
+
+```{r}
+ggsave(plot = combined_density, filename = 'images/NHANES_DII_Comparison.jpeg', 
+       dpi = 300, units = "in", width = 6.5, height = 3)
+```
+
+### Summary of total 42-component DII score
+
+```{r}
+# What is the mean 42-component DII for this cohort
+dii_avg %>%
+  filter(method == "42 component") %>%
+  distinct(subject, .keep_all = TRUE) %>%
+  summarise(
+    mean = mean(DII, na.rm = TRUE),
+    median = median(DII, na.rm = TRUE),
+    min = min(DII, na.rm = TRUE),
+    max = max(DII, na.rm = TRUE),
+    sd   = sd(DII, na.rm = TRUE))
+```

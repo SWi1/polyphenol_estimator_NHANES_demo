@@ -1,0 +1,66 @@
+---
+title: "NHANES_Dietary_Visualizations"
+author: "Stephanie M.G. Wilson"
+date: "March 2026"
+output: html_document
+---
+
+## SUMMARY
+
+This script provides in-line summaries for demographic variables (age, sex, ethnicity).
+
+**Input**
+
+-   NHANES 2021 - 2023 Demographic Data, Filtered for participants who met QCs and were within nutrient threholds as outlined in [NHANES data processing script](https://swi1.github.io/polyphenol_estimator/webpages/preparing_diet_data_NHANES.html).
+
+**Output**\
+No output files are provided. Summaries are provided in-line.
+
+## SCRIPTS
+
+Load packages
+
+```{r message = FALSE, warning = FALSE}
+library(dplyr)
+```
+
+Load demographic data, 2021-2023
+```{r}
+demo_data = read.csv('user_inputs/NHANES_2021_2023_Demographics_adults.csv')
+```
+
+### Age Summary
+
+```{r}
+demo_data %>%
+  summarise(
+    mean = mean(RIDAGEYR, na.rm = TRUE),
+    sd = sd(RIDAGEYR, na.rm = TRUE),
+    median = median(RIDAGEYR, na.rm = TRUE),
+    min = min(RIDAGEYR, na.rm = TRUE),
+    max = max(RIDAGEYR, na.rm = TRUE))
+```
+
+### Sex Summary
+
+Levels are provided in the [Official Documentation and Codebook](https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2021/DataFiles/DEMO_L.htm). - 1, Male - 2, Female
+
+```{r}
+demo_data %>%
+  count(RIAGENDR) %>%
+  mutate(percent = n / sum(n) * 100)
+```
+
+### Ethnicity Summary
+
+Levels are provided in the [Official Documentation and Codebook](https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2021/DataFiles/DEMO_L.htm). - 1, Mexican American\
+- 2, Other Hispanic\
+- 3, Non-Hispanic White\
+- 4, Non-Hispanic Black\
+- 6, Non-Hispanic Asian - 7, Other Race - Including Multi-Racial - ., Missing
+
+```{r}
+demo_data %>%
+  count(RIDRETH3) %>%
+  mutate(percent = n / sum(n) * 100)
+```
